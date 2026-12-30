@@ -95,7 +95,7 @@ export default class App extends React.Component {
   put(items) {
     this.setState((s) => {
       const bag = s.bag.slice();
-      items.forEach((i) => { if (bag.filter((b) => b.id === i.id).length < STOCK) bag.push({ ...i, key: Math.random() }); });
+      items.forEach((i) => { if (bag.filter((b) => b.id === i.id && b.size === i.size).length < STOCK) bag.push({ ...i, key: Math.random() }); });
       return { paid: false, bagNote: '', bag, bagOpen: true };
     });
   }
@@ -114,7 +114,7 @@ export default class App extends React.Component {
       seasons: SEASONS.map(([id, label]) => ({ label, ...chip(id === st.season), pick: () => this.setState({ season: id, hover: null }) })),
       hint: hov ? hov.name + ', $' + hov.price : 'Pick a piece to take it off the rail',
       current: sel ? [{ src: sel.src, name: sel.name, w: Math.min(440, Math.round(600 * sel.w / sel.h)) + 'px' }] : [],
-      sel: sel ? { name: sel.name, note: sel.note, stock: STOCK + ' available', buy: false, noBuy: true, ship: 'Free US shipping.' + (sel.sizes === ONE ? '' : ' With Buy now, you choose your size at checkout.'), color: sel.color, price: '$' + sel.price, priceAria: 'Price $' + sel.price + ', postmarked Austin, TX', wear: sel.on.length === 4 ? 'By lululemon. Wear it all year' : 'By lululemon. Wear it in ' + sel.on.join(', ').replace(/, ([^,]*)$/, ' and $1') } : {},
+      sel: sel ? { name: sel.name, note: sel.note, stock: STOCK + (sel.sizes === ONE ? ' available' : ' available in each size'), buy: false, noBuy: true, ship: 'Free US shipping.' + (sel.sizes === ONE ? '' : ' With Buy now, you choose your size at checkout.'), color: sel.color, price: '$' + sel.price, priceAria: 'Price $' + sel.price + ', postmarked Austin, TX', wear: sel.on.length === 4 ? 'By lululemon. Wear it all year' : 'By lululemon. Wear it in ' + sel.on.join(', ').replace(/, ([^,]*)$/, ' and $1') } : {},
       sizes: (sel ? sel.sizes : NUM).map((z) => {
         const out = sel ? !sel.inStock.includes(z) : false, on = st.size === z;
         return { label: z, on, out, aria: out ? z + ', sold out' : z, bg: on ? INK : 'transparent', fg: on ? '#fff' : out ? '#5F7476' : INK, line: out ? '#CBD8D8' : INK, deco: out ? 'line-through' : 'none', cur: out ? 'not-allowed' : 'pointer', pick: () => this.setState({ size: z, need: false, added: false }) };

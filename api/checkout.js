@@ -24,7 +24,12 @@ async function stripe(path, params, method = 'GET') {
   return data;
 }
 
-// Every finished checkout carries how many of each piece it sold in its metadata
+// Stock is counted per size: 'scuba:M/L' is one entry
+const slot = (id, size) => `${id}:${size}`;
+const plain = (size) => size.replace(/[^a-z0-9]/gi, ''); // Stripe menus only take letters and numbers
+
+// Every finished checkout lists what it sold in its metadata. A Buy now without a size
+// lists only the piece, and the size is in the menu the shopper filled in on Stripe.
 async function soldSoFar() {
   const sold = {};
   let after;
@@ -32,7 +37,16 @@ async function soldSoFar() {
     const page = await stripe('checkout/sessions', { status: 'complete', limit: 100, starting_after: after });
     for (const s of page.data) {
       if (s.metadata?.store !== 'from-atx-with-love') continue;
-      for (const p of CATALOG) sold[p.id] = (sold[p.id] || 0) + (Number(s.metadata[p.id]) || 0);
+      for (const [key, n] of Object.entries(s.metadata)) {
+        const piece = CATALOG.find((p) => p.id === key.split(':')[0]);
+        if (!piece) continue;
+        let where = key;
+        if (!key.includes(':')) {
+          const picked = s.custom_fields?.find((f) => f.key === 'size')?.dropdown?.value;
+          where = slot(piece.id, piece.sizes.find((z) => plain(z) === picked));
+        }
+        sold[where] = (sold[where] || 0) + (Number(n) || 0);
+      }
     }
     after = page.has_more ? page.data.at(-1).id : undefined;
   } while (after);
@@ -48,32 +62,37 @@ export default async function handler(req, res) {
   try { body = req.body; } catch { return fail(400, 'Something in the bag looks off. Please try again.'); }
   const items = Array.isArray(body?.items) ? body.items : [];
   const single = body?.from === 'buy' && items.length === 1;
-  if (!items.length || items.length > CATALOG.length * STOCK) return fail(400, 'Your bag is empty.');
+  if (!items.length || items.length > 100) return fail(400, items.length ? 'That is a lot of pieces. Please split it into two orders.' : 'Your bag is empty.');
 
-  const lines = new Map(), wanted = {};
+  const lines = new Map();
   let askSize = null;
   for (const item of items) {
     const piece = CATALOG.find((p) => p.id === item?.id);
     if (!piece) return fail(400, 'One of these pieces is no longer here. Please remove it and try again.');
     if (!item.size && single) askSize = piece; // Buy now without a size: Stripe asks for it
     else if (!piece.inStock.includes(item.size)) return fail(409, `${piece.name} is sold out in that size.`);
-    wanted[piece.id] = (wanted[piece.id] || 0) + 1;
-    const key = `${piece.id}|${item.size || ''}`;
+    const key = item.size ? slot(piece.id, item.size) : piece.id;
     const line = lines.get(key) || { piece, size: item.size, quantity: 0 };
     line.quantity += 1;
     lines.set(key, line);
   }
 
+  if (lines.size > 40) return fail(400, 'That is a lot of pieces. Please split it into two orders.'); // Stripe metadata limit
+
   try {
     const sold = await soldSoFar();
-    for (const [id, n] of Object.entries(wanted)) {
-      const left = Math.max(0, STOCK - (sold[id] || 0));
-      const { name } = CATALOG.find((p) => p.id === id);
-      if (n > left) return fail(409, left ? `Only ${left} left of ${name}.` : `${name} is sold out.`);
+    const left = (id, size) => Math.max(0, STOCK - (sold[slot(id, size)] || 0));
+    for (const { piece, size, quantity } of lines.values()) {
+      if (!size) continue;
+      const n = left(piece.id, size), where = size === 'One size' ? '' : ` in size ${size}`;
+      if (quantity > n) return fail(409, n ? `Only ${n} left of ${piece.name}${where}.` : `${piece.name} is sold out${where}.`);
     }
+    const sizesLeft = askSize ? askSize.inStock.filter((z) => left(askSize.id, z)) : [];
+    if (askSize && !sizesLeft.length) return fail(409, 'Sold out');
 
     const site = `https://${req.headers.host}`;
-    const metadata = { store: 'from-atx-with-love', ...wanted };
+    const metadata = { store: 'from-atx-with-love' };
+    for (const [key, line] of lines) metadata[key] = line.quantity;
     const session = await stripe('checkout/sessions', {
       mode: 'payment',
       line_items: [...lines.values()].map(({ piece, size, quantity }) => ({
@@ -92,7 +111,7 @@ export default async function handler(req, res) {
         key: 'size',
         label: { type: 'custom', custom: 'Size' },
         type: 'dropdown',
-        dropdown: { options: askSize.inStock.map((z) => ({ label: z, value: z.replace(/[^a-z0-9]/gi, '') })) },
+        dropdown: { options: sizesLeft.map((z) => ({ label: z, value: plain(z) })) },
       }] : undefined,
       shipping_address_collection: { allowed_countries: ['US'] },
       shipping_options: [{ shipping_rate_data: { type: 'fixed_amount', display_name: 'Free US shipping', fixed_amount: { amount: 0, currency: 'usd' } } }],
