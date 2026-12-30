@@ -1,0 +1,16 @@
+html{scroll-behavior:smooth}
+body{margin:0}
+a{color:#0E3A40}a.buy:hover{color:#fff!important}a:hover{color:#0E3A40;text-decoration:underline!important;text-underline-offset:5px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #0E3A40;outline-offset:3px}
+.piece img{transition:filter .25s}.piece:hover img,.piece:focus-visible img{filter:drop-shadow(20px 26px 16px rgba(14,58,64,.42))!important}
+.piece:hover,.piece:focus-visible{z-index:5!important}
+.rail{scrollbar-width:none}.rail::-webkit-scrollbar{display:none}
+.lift{animation:lift .5s cubic-bezier(.2,.9,.3,1.1)}
+@keyframes lift{from{transform:translateY(-26px) rotate(-5deg)}}
+.card{animation:card .45s ease-out}
+@keyframes card{from{transform:translateY(30px) rotate(2deg)}}
+.look{transition:transform .6s cubic-bezier(.25,.8,.3,1),opacity .6s,filter .6s}
+@media (max-width:760px){.nav{display:none!important}.sidelook{opacity:0!important}}
+@media (prefers-reduced-motion:reduce){.lift,.card{animation:none}.look,.piece img{transition:none}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
