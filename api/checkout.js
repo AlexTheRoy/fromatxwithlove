@@ -55,6 +55,17 @@ async function soldSoFar() {
 
 export default async function handler(req, res) {
   const fail = (status, error) => res.status(status).json({ error });
+  if (req.method === 'GET') { // what is left, for the page. Only sizes that have sold are listed
+    if (!process.env.STRIPE_SECRET_KEY) return res.status(200).json({ left: {} });
+    try {
+      const left = Object.fromEntries(Object.entries(await soldSoFar()).map(([k, n]) => [k, Math.max(0, STOCK - n)]));
+      res.setHeader('Cache-Control', 'public, s-maxage=20');
+      return res.status(200).json({ left });
+    } catch (e) {
+      console.error(e.message);
+      return res.status(502).json({ error: 'Stock could not be read.' });
+    }
+  }
   if (req.method !== 'POST') return fail(405, 'Use the Check out button.');
   if (!process.env.STRIPE_SECRET_KEY) return fail(503, NOT_OPEN);
 
@@ -116,6 +127,7 @@ export default async function handler(req, res) {
       shipping_address_collection: { allowed_countries: ['US'] },
       shipping_options: [{ shipping_rate_data: { type: 'fixed_amount', display_name: 'Free US shipping', fixed_amount: { amount: 0, currency: 'usd' } } }],
       automatic_tax: { enabled: process.env.STRIPE_TAX === 'on' },
+      custom_text: { submit: { message: 'Pictures are illustrations. The real piece may look a little different.' } },
       metadata,
       payment_intent_data: { metadata },
       success_url: `${site}/?paid=1`,

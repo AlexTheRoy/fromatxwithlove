@@ -15,7 +15,7 @@ export default class App extends React.Component {
   constructor(props) {
     super(props);
     const back = new URLSearchParams(window.location.search), paid = back.has('paid');
-    this.state = { season: 'all', sel: null, size: null, need: false, added: false, hover: null, look: 0, lookSize: '8', lookAdded: false, bag: paid ? [] : savedBag(), bagOpen: paid || back.has('bag'), paid: false, bagNote: paid ? 'Thank you! Your order is in.' : '', busy: null, hunt: false, away: false };
+    this.state = { season: 'all', sel: null, size: null, need: false, added: false, hover: null, look: 0, lookSize: '8', lookAdded: false, bag: paid ? [] : savedBag(), bagOpen: paid || back.has('bag'), paid: false, bagNote: paid ? 'Thank you! Your order is in.' : '', busy: null, left: {}, hunt: false, away: false };
     this.rootRef = (el) => { this.root = el; };
     this.sw = {};
   }
@@ -23,6 +23,7 @@ export default class App extends React.Component {
     // Coming back from Stripe: tidy the address, and never leave a button stuck on "Opening checkout..."
     if (/[?&](paid|bag)=/.test(window.location.search)) window.history.replaceState(window.history.state, '', window.location.pathname);
     window.addEventListener('pageshow', this.onShow);
+    fetch('/api/checkout').then((r) => r.json()).then((d) => d.left && this.setState({ left: d.left })).catch(() => {});
     try { localStorage.setItem('bag', JSON.stringify(this.state.bag)); } catch {}
     window.addEventListener('popstate', this.onPop);
     if (by(window.history.state?.piece)) this.open(window.history.state.piece);
@@ -78,6 +79,15 @@ export default class App extends React.Component {
     window.history[window.history.state?.piece ? 'replaceState' : 'pushState']({ piece: id }, '');
     this.setState({ sel: id, size: by(id).sizes === ONE ? 'One size' : null, need: false, added: false, noBuy: false }); }
   step(n) { const l = this.shown(), i = l.findIndex((p) => p.id === this.state.sel); this.open(l[(i + n + l.length) % l.length].id); }
+  // How many are left of one size. The live site fills state.left from real sales.
+  left(p, z) { return p.inStock.includes(z) ? this.state.left[p.id + ':' + z] ?? STOCK : 0; }
+  stockLine(p) {
+    const n = p.sizes.map((z) => this.left(p, z)), z = this.state.size;
+    if (!n.some(Boolean)) return 'Sold out';
+    if (p.sizes === ONE) return n[0] + ' available';
+    if (z) return this.left(p, z) + ' available in size ' + z;
+    return n.every((x) => x === n[0]) ? n[0] + ' available in each size' : 'Pick a size to see how many are left';
+  }
   onShow = () => this.setState({ busy: null });
   async pay(from, items) {
     if (this.state.busy) return;
@@ -95,14 +105,14 @@ export default class App extends React.Component {
   put(items) {
     this.setState((s) => {
       const bag = s.bag.slice();
-      items.forEach((i) => { if (bag.filter((b) => b.id === i.id && b.size === i.size).length < STOCK) bag.push({ ...i, key: Math.random() }); });
+      items.forEach((i) => { if (bag.filter((b) => b.id === i.id && b.size === i.size).length < this.left(by(i.id), i.size)) bag.push({ ...i, key: Math.random() }); });
       return { paid: false, bagNote: '', bag, bagOpen: true };
     });
   }
   renderVals() {
     const st = this.state, sel = st.sel ? by(st.sel) : null, look = LOOKS[st.look], hov = st.hover && by(st.hover);
     const chip = (on) => ({ on, bg: on ? INK : 'transparent', fg: on ? '#fff' : INK });
-    const pieces = look.ids.map(by), avail = pieces.filter((p) => p.inStock.includes(fit(p, st.lookSize)));
+    const pieces = look.ids.map(by), avail = pieces.filter((p) => this.left(p, fit(p, st.lookSize)));
     const sum = (a) => a.reduce((t, p) => t + p.price, 0);
     const thumb = (p, box) => Math.round(Math.min(box * 0.88, box * 1.1 * p.w / p.h)) + 'px';
     const season = SEASONS.find((s) => s[0] === st.season);
@@ -114,9 +124,9 @@ export default class App extends React.Component {
       seasons: SEASONS.map(([id, label]) => ({ label, ...chip(id === st.season), pick: () => this.setState({ season: id, hover: null }) })),
       hint: hov ? hov.name + ', $' + hov.price : 'Pick a piece to take it off the rail',
       current: sel ? [{ src: sel.src, name: sel.name, w: Math.min(440, Math.round(600 * sel.w / sel.h)) + 'px' }] : [],
-      sel: sel ? { name: sel.name, note: sel.note, stock: STOCK + (sel.sizes === ONE ? ' available' : ' available in each size'), buy: false, noBuy: true, ship: 'Free US shipping.' + (sel.sizes === ONE ? '' : ' With Buy now, you choose your size at checkout.'), color: sel.color, price: '$' + sel.price, priceAria: 'Price $' + sel.price + ', postmarked Austin, TX', wear: sel.on.length === 4 ? 'By lululemon. Wear it all year' : 'By lululemon. Wear it in ' + sel.on.join(', ').replace(/, ([^,]*)$/, ' and $1') } : {},
+      sel: sel ? { name: sel.name, note: sel.note, stock: this.stockLine(sel), buy: false, noBuy: true, ship: 'Free US shipping.' + (sel.sizes === ONE ? '' : ' With Buy now, you choose your size at checkout.'), color: sel.color, price: '$' + sel.price, priceAria: 'Price $' + sel.price + ', postmarked Austin, TX', wear: sel.on.length === 4 ? 'By lululemon. Wear it all year' : 'By lululemon. Wear it in ' + sel.on.join(', ').replace(/, ([^,]*)$/, ' and $1') } : {},
       sizes: (sel ? sel.sizes : NUM).map((z) => {
-        const out = sel ? !sel.inStock.includes(z) : false, on = st.size === z;
+        const out = sel ? !this.left(sel, z) : false, on = st.size === z;
         return { label: z, on, out, aria: out ? z + ', sold out' : z, bg: on ? INK : 'transparent', fg: on ? '#fff' : out ? '#5F7476' : INK, line: out ? '#CBD8D8' : INK, deco: out ? 'line-through' : 'none', cur: out ? 'not-allowed' : 'pointer', pick: () => this.setState({ size: z, need: false, added: false }) };
       }),
       buyLabel: st.busy === 'buy' ? 'Opening checkout...' : st.noBuy || 'Buy now', tryBuy: () => this.pay('buy', [{ id: sel.id, size: st.size }]),
@@ -130,7 +140,7 @@ export default class App extends React.Component {
         return { src: l.src, w: l.w + 'px', ml: -l.w / 2 + 'px', aria: l.name, on, cls: on ? 'look' : 'look sidelook', z: on ? 3 : back ? 0 : 2, op: on ? 1 : back ? 0 : 0.5, blur: on ? 'drop-shadow(18px 22px 14px rgba(14,58,64,.24))' : 'blur(2px)', tf: 'translateX(' + (back ? 0 : o * 285) + 'px) scale(' + (on ? 1 : back ? 0.6 : 0.8) + ')', pick: () => this.setState({ look: i, lookAdded: false }) };
       }),
       lookSizes: NUM.map((z) => ({ label: z, ...chip(z === st.lookSize), pick: () => this.setState({ lookSize: z, lookAdded: false }) })),
-      lookItems: pieces.map((p) => { const ok = avail.includes(p); return { name: p.name, src: p.src, tw: thumb(p, 84), ok, line: (ok ? '$' + p.price + ', ' : 'Sold out in ') + (p.sizes === ONE ? 'one size' : 'size ' + fit(p, st.lookSize)).replace(ok ? '' : 'size ', '') + (ok ? ', ' + STOCK + ' available' : ''), aria: 'Add ' + p.name + ', ' + fit(p, st.lookSize), add: () => { this.put([{ id: p.id, size: fit(p, st.lookSize) }]); this.setState({ bagOpen: true }); } }; }),
+      lookItems: pieces.map((p) => { const ok = avail.includes(p); return { name: p.name, src: p.src, tw: thumb(p, 84), ok, line: (ok ? '$' + p.price + ', ' : 'Sold out in ') + (p.sizes === ONE ? 'one size' : 'size ' + fit(p, st.lookSize)).replace(ok ? '' : 'size ', '') + (ok ? ', ' + this.left(p, fit(p, st.lookSize)) + ' available' : ''), aria: 'Add ' + p.name + ', ' + fit(p, st.lookSize), add: () => { this.put([{ id: p.id, size: fit(p, st.lookSize) }]); this.setState({ bagOpen: true }); } }; }),
       lookSummary: avail.length === pieces.length ? (pieces.length === 2 ? 'Both' : 'All ' + pieces.length) + ' pieces for a size ' + st.lookSize : avail.length + ' of ' + pieces.length + ' for a size ' + st.lookSize,
       lookTotal: '$' + sum(avail),
       lookLabel: st.lookAdded ? 'In your bag' : avail.length === pieces.length ? 'Add the whole outfit' : avail.length ? 'Add what we have' : 'Try another size',
@@ -287,6 +297,9 @@ export default class App extends React.Component {
                 <p style={{ margin: "12px 0 0" }}>
                   {v.sel.ship}
                 </p>
+                <p style={{ margin: "6px 0 0" }}>
+                  Pictures are illustrations. The real piece may look a little different.
+                </p>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginTop: "18px" }}>
                   <button type="button" onClick={v.back} style={{ minHeight: "44px", padding: "0", border: "0", background: "transparent", fontWeight: "700", textDecoration: "underline", textUnderlineOffset: "4px" }}>
                     Back to the rail
@@ -316,7 +329,7 @@ export default class App extends React.Component {
               Take the whole outfit.
             </h2>
             <p style={{ margin: "12px 0 0", fontSize: "18px", maxWidth: "46ch" }}>
-              Four ways to dress for a town that can do three seasons in a day.
+              Four ways to dress for a town that can do three seasons in a day. Pictures are illustrations. The real piece may look a little different.
             </p>
           </div>
           <div style={{ position: "relative", height: "610px", marginTop: "20px" }}>
