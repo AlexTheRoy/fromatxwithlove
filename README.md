@@ -7,6 +7,10 @@ Vite and React storefront. `npm install`, then `npm run dev`.
 - `public/img`: product photos, transparent background, named by product id.
 - `index.html`: remove the `noindex` line when you want Google to list the site.
 
+## Publishing
+
+Every push to `main` goes live at www.fromatxwithlove.com. Other branches get a private preview.
+
 ## Vercel settings
 
 - `STRIPE_SECRET_KEY`: the store's Stripe secret key. Until it is set, no one can pay. A test key (`sk_test_`) opens test checkouts.
