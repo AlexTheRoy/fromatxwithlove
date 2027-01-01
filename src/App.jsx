@@ -1,5 +1,6 @@
 import React from 'react';
-import { CATALOG, LOOKS, NUM, ONE, STOCK, fit } from './catalog.js';
+import { CATALOG, LOOKS, NUM, ONE, BAG, STOCK, fit } from './catalog.js';
+import { LINKS } from './links.js';
 
 const INK = '#0E3A40';
 const SEASONS = [['all', 'All year', null], ['spring', 'Spring', '#F9C6D3'], ['summer', 'Summer', '#FBD784'], ['fall', 'Fall', '#EFC2A0'], ['winter', 'Winter', '#C3D9EA']];
@@ -15,7 +16,7 @@ export default class App extends React.Component {
   constructor(props) {
     super(props);
     const back = new URLSearchParams(window.location.search), paid = back.has('paid');
-    this.state = { season: 'all', sel: null, size: null, need: false, added: false, hover: null, look: 0, lookSize: '8', lookAdded: false, bag: paid ? [] : savedBag(), bagOpen: paid || back.has('bag'), paid: false, bagNote: paid ? 'Thank you! Your order is in.' : '', busy: null, left: {}, hunt: false, away: false };
+    this.state = { season: 'all', sel: null, size: null, need: false, added: false, hover: null, look: 0, lookSize: '8', lookAdded: false, bag: paid ? [] : savedBag(), bagOpen: paid || (BAG && back.has('bag')), paid: false, bagNote: paid ? 'Thank you! Your order is in.' : '', busy: null, left: {}, hunt: false, away: false };
     this.rootRef = (el) => { this.root = el; };
     this.sw = {};
   }
@@ -23,7 +24,7 @@ export default class App extends React.Component {
     // Coming back from Stripe: tidy the address, and never leave a button stuck on "Opening checkout..."
     if (/[?&](paid|bag)=/.test(window.location.search)) window.history.replaceState(window.history.state, '', window.location.pathname);
     window.addEventListener('pageshow', this.onShow);
-    fetch('/api/checkout').then((r) => r.json()).then((d) => d.left && this.setState({ left: d.left })).catch(() => {});
+    if (BAG) fetch('/api/checkout').then((r) => r.json()).then((d) => d.left && this.setState({ left: d.left })).catch(() => {});
     try { localStorage.setItem('bag', JSON.stringify(this.state.bag)); } catch {}
     window.addEventListener('popstate', this.onPop);
     if (by(window.history.state?.piece)) this.open(window.history.state.piece);
@@ -124,12 +125,17 @@ export default class App extends React.Component {
       seasons: SEASONS.map(([id, label]) => ({ label, ...chip(id === st.season), pick: () => this.setState({ season: id, hover: null }) })),
       hint: hov ? hov.name + ', $' + hov.price : 'Pick a piece to take it off the rail',
       current: sel ? [{ src: sel.src, name: sel.name, w: Math.min(440, Math.round(600 * sel.w / sel.h)) + 'px' }] : [],
-      sel: sel ? { name: sel.name, note: sel.note, stock: this.stockLine(sel), buy: false, noBuy: true, ship: 'Free US shipping.' + (sel.sizes === ONE ? '' : ' With Buy now, you choose your size at checkout.'), color: sel.color, price: '$' + sel.price, priceAria: 'Price $' + sel.price + ', postmarked Austin, TX', wear: sel.on.length === 4 ? 'By lululemon. Wear it all year' : 'By lululemon. Wear it in ' + sel.on.join(', ').replace(/, ([^,]*)$/, ' and $1') } : {},
+      sel: sel ? { name: sel.name, note: sel.note, stock: this.stockLine(sel), buy: false, noBuy: true, ship: 'Free US shipping.' + (sel.sizes === ONE ? '' : BAG ? ' With Buy now, you choose your size at checkout.' : ' Pick your size, then Buy now.'), color: sel.color, price: '$' + sel.price, priceAria: 'Price $' + sel.price + ', postmarked Austin, TX', wear: sel.on.length === 4 ? 'By lululemon. Wear it all year' : 'By lululemon. Wear it in ' + sel.on.join(', ').replace(/, ([^,]*)$/, ' and $1') } : {},
       sizes: (sel ? sel.sizes : NUM).map((z) => {
         const out = sel ? !this.left(sel, z) : false, on = st.size === z;
-        return { label: z, on, out, aria: out ? z + ', sold out' : z, bg: on ? INK : 'transparent', fg: on ? '#fff' : out ? '#5F7476' : INK, line: out ? '#CBD8D8' : INK, deco: out ? 'line-through' : 'none', cur: out ? 'not-allowed' : 'pointer', pick: () => this.setState({ size: z, need: false, added: false }) };
+        return { label: z, on, out, aria: out ? z + ', sold out' : z, bg: on ? INK : 'transparent', fg: on ? '#fff' : out ? '#5F7476' : INK, line: out ? '#CBD8D8' : INK, deco: out ? 'line-through' : 'none', cur: out ? 'not-allowed' : 'pointer', pick: () => this.setState({ size: z, need: false, added: false, noBuy: false }) };
       }),
-      buyLabel: st.busy === 'buy' ? 'Opening checkout...' : st.noBuy || 'Buy now', tryBuy: () => this.pay('buy', [{ id: sel.id, size: st.size }]),
+      buyLabel: st.busy === 'buy' ? 'Opening checkout...' : st.noBuy || 'Buy now', tryBuy: () => {
+        if (BAG) return this.pay('buy', [{ id: sel.id, size: st.size }]);
+        if (!st.size) return this.setState({ noBuy: 'Pick a size first' });
+        this.setState({ busy: 'buy' });
+        window.location.assign(LINKS[sel.id + ':' + st.size]);
+      },
       addLabel: st.added ? 'In your bag' : st.need ? 'Pick a size first' : 'Add to bag',
       addSel: () => { if (!st.size) return this.setState({ need: true }); if (st.added) return this.setState({ bagOpen: true }); this.put([{ id: sel.id, size: st.size }]); this.setState({ added: true }); },
       back: () => this.close(), goRail: () => { if (this.state.sel) this.close(); }, rootRef: this.rootRef, awayFromRail: st.away, prev: () => this.step(-1), next: () => this.step(1),
@@ -140,13 +146,13 @@ export default class App extends React.Component {
         return { src: l.src, w: l.w + 'px', ml: -l.w / 2 + 'px', aria: l.name, on, cls: on ? 'look' : 'look sidelook', z: on ? 3 : back ? 0 : 2, op: on ? 1 : back ? 0 : 0.5, blur: on ? 'drop-shadow(18px 22px 14px rgba(14,58,64,.24))' : 'blur(2px)', tf: 'translateX(' + (back ? 0 : o * 285) + 'px) scale(' + (on ? 1 : back ? 0.6 : 0.8) + ')', pick: () => this.setState({ look: i, lookAdded: false }) };
       }),
       lookSizes: NUM.map((z) => ({ label: z, ...chip(z === st.lookSize), pick: () => this.setState({ lookSize: z, lookAdded: false }) })),
-      lookItems: pieces.map((p) => { const ok = avail.includes(p); return { name: p.name, src: p.src, tw: thumb(p, 84), ok, line: (ok ? '$' + p.price + ', ' : 'Sold out in ') + (p.sizes === ONE ? 'one size' : 'size ' + fit(p, st.lookSize)).replace(ok ? '' : 'size ', '') + (ok ? ', ' + this.left(p, fit(p, st.lookSize)) + ' available' : ''), aria: 'Add ' + p.name + ', ' + fit(p, st.lookSize), add: () => { this.put([{ id: p.id, size: fit(p, st.lookSize) }]); this.setState({ bagOpen: true }); } }; }),
+      lookItems: pieces.map((p) => { const ok = avail.includes(p); return { name: p.name, src: p.src, tw: thumb(p, 84), ok, line: (ok ? '$' + p.price + ', ' : 'Sold out in ') + (p.sizes === ONE ? 'one size' : 'size ' + fit(p, st.lookSize)).replace(ok ? '' : 'size ', '') + (ok ? ', ' + this.left(p, fit(p, st.lookSize)) + ' available' : ''), cta: BAG ? 'Add' : 'View', aria: (BAG ? 'Add ' : 'View ') + p.name + ', ' + fit(p, st.lookSize), add: () => { const size = fit(p, st.lookSize); if (BAG) return this.put([{ id: p.id, size }]); this.open(p.id); this.setState({ size }); if (this.root) this.root.scrollIntoView(); } }; }),
       lookSummary: avail.length === pieces.length ? (pieces.length === 2 ? 'Both' : 'All ' + pieces.length) + ' pieces for a size ' + st.lookSize : avail.length + ' of ' + pieces.length + ' for a size ' + st.lookSize,
       lookTotal: '$' + sum(avail),
       lookLabel: st.lookAdded ? 'In your bag' : avail.length === pieces.length ? 'Add the whole outfit' : avail.length ? 'Add what we have' : 'Try another size',
       addLook: () => { if (!avail.length) return; if (st.lookAdded) return this.setState({ bagOpen: true }); this.put(avail.map((p) => ({ id: p.id, size: fit(p, st.lookSize) }))); this.setState({ lookAdded: true }); },
       huntSent: st.hunt, sendHunt: (e) => { e.preventDefault(); this.setState({ hunt: true }); },
-      bagOpen: st.bagOpen, bagCount: st.bag.length, bagEmpty: !st.bag.length && !st.bagNote, bagFull: !!st.bag.length, toggleBag: () => this.setState({ bagOpen: !st.bagOpen }),
+      bagOn: BAG, bagTitle: BAG ? 'Your bag' : 'Your order', bagOpen: st.bagOpen, bagCount: st.bag.length, bagEmpty: !st.bag.length && !st.bagNote, bagFull: !!st.bag.length, toggleBag: () => this.setState({ bagOpen: !st.bagOpen }),
       bagItems: st.bag.map((b) => { const p = by(b.id); return { name: p.name, src: p.src, tw: thumb(p, 60), line: (b.size === 'One size' ? b.size : 'Size ' + b.size) + ', $' + p.price, aria: 'Remove ' + p.name, remove: () => this.setState((s) => ({ bag: s.bag.filter((x) => x.key !== b.key), added: false, lookAdded: false })) }; }),
       bagTotal: '$' + sum(st.bag.map((b) => by(b.id))),
       checkout: () => this.pay('bag', st.bag), checkoutLabel: st.busy === 'bag' ? 'Opening checkout...' : 'Check out', bagNote: st.bagNote
@@ -179,9 +185,11 @@ export default class App extends React.Component {
               Find it for me
             </a>
           </nav>
-          <button type="button" onClick={v.toggleBag} aria-expanded={v.bagOpen} style={{ minHeight: "44px", padding: "0 20px", border: "2px solid #0E3A40", borderRadius: "99px", background: "transparent", fontWeight: "700", whiteSpace: "nowrap" }}>
-            Bag ({v.bagCount})
-          </button>
+          {v.bagOn && (<>
+            <button type="button" onClick={v.toggleBag} aria-expanded={v.bagOpen} style={{ minHeight: "44px", padding: "0 20px", border: "2px solid #0E3A40", borderRadius: "99px", background: "transparent", fontWeight: "700", whiteSpace: "nowrap" }}>
+              Bag ({v.bagCount})
+            </button>
+          </>)}
         </header>
         {v.onRail && (<>
           <div style={{ position: "relative" }}>
@@ -291,9 +299,11 @@ export default class App extends React.Component {
                     {v.buyLabel}
                   </button>
                 </>)}
-                <button type="button" onClick={v.addSel} style={{ width: "100%", minHeight: "52px", marginTop: "10px", border: "2px solid #0E3A40", borderRadius: "6px", background: "transparent", fontSize: "17px", fontWeight: "700" }}>
-                  {v.addLabel}
-                </button>
+                {v.bagOn && (<>
+                  <button type="button" onClick={v.addSel} style={{ width: "100%", minHeight: "52px", marginTop: "10px", border: "2px solid #0E3A40", borderRadius: "6px", background: "transparent", fontSize: "17px", fontWeight: "700" }}>
+                    {v.addLabel}
+                  </button>
+                </>)}
                 <p style={{ margin: "12px 0 0" }}>
                   {v.sel.ship}
                 </p>
@@ -384,7 +394,7 @@ export default class App extends React.Component {
                 </div>
                 {i.ok && (<>
                   <button type="button" aria-label={i.aria} onClick={i.add} style={{ flex: "none", minHeight: "44px", padding: "0 16px", border: "2px solid #0E3A40", borderRadius: "6px", background: "transparent", fontWeight: "700" }}>
-                    Add
+                    {i.cta}
                   </button>
                 </>)}
               </div>
@@ -399,9 +409,11 @@ export default class App extends React.Component {
                 {v.lookTotal}
               </p>
             </div>
-            <button type="button" onClick={v.addLook} style={{ width: "100%", minHeight: "56px", marginTop: "14px", border: "0", borderRadius: "6px", background: "#C4124C", color: "#fff", fontSize: "18px", fontWeight: "700" }}>
-              {v.lookLabel}
-            </button>
+            {v.bagOn && (<>
+              <button type="button" onClick={v.addLook} style={{ width: "100%", minHeight: "56px", marginTop: "14px", border: "0", borderRadius: "6px", background: "#C4124C", color: "#fff", fontSize: "18px", fontWeight: "700" }}>
+                {v.lookLabel}
+              </button>
+            </>)}
           </div>
         </div>
       </section>
@@ -471,10 +483,10 @@ export default class App extends React.Component {
         </a>
       </>)}
       {v.bagOpen && (<>
-        <aside aria-label="Your bag" style={{ position: "fixed", zIndex: "50", top: "12px", right: "12px", width: "min(400px, calc(100% - 24px))", maxHeight: "min(760px, calc(100% - 24px))", boxSizing: "border-box", overflowY: "auto", padding: "24px", background: "#fff", border: "2px solid #0E3A40", borderRadius: "10px", boxShadow: "0 24px 60px rgba(14,58,64,.4)" }}>
+        <aside aria-label={v.bagTitle} style={{ position: "fixed", zIndex: "50", top: "12px", right: "12px", width: "min(400px, calc(100% - 24px))", maxHeight: "min(760px, calc(100% - 24px))", boxSizing: "border-box", overflowY: "auto", padding: "24px", background: "#fff", border: "2px solid #0E3A40", borderRadius: "10px", boxShadow: "0 24px 60px rgba(14,58,64,.4)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
             <h2 style={{ margin: "0", fontFamily: "Shrikhand, 'Cooper Black', Georgia, serif", fontWeight: "400", fontSize: "30px", lineHeight: "1.1" }}>
-              Your bag
+              {v.bagTitle}
             </h2>
             <button type="button" onClick={v.toggleBag} style={{ minHeight: "44px", padding: "0 8px", border: "0", background: "transparent", fontWeight: "700", textDecoration: "underline", textUnderlineOffset: "4px" }}>
               Close

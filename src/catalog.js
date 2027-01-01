@@ -1,5 +1,7 @@
 // How many we have of every size of every piece
 export const STOCK = 2;
+// Off while each piece is bought on its own with Buy now. Set to true to bring back the bag.
+export const BAG = false;
 // Generic item names; US retail prices are samples. Replace prices and pictures with real ones. To mark a size as gone, list only the sizes left in inStock.
 export const NUM = ['2', '4', '6', '8', '10', '12'], DUAL = ['XS/S', 'M/L', 'XL/XXL'], ONE = ['One size'];
 export const CATALOG = [
